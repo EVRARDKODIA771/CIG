@@ -1,0 +1,11 @@
+{
+  "name": "cig-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {"node": "24.x"},
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/local.mjs",
+    "test": "node --test"
+  }
+}
