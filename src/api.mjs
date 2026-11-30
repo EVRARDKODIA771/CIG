@@ -12,7 +12,8 @@ function account(user, admins) {
   return {
     id: user.id,
     email: user.email ?? null,
-    role: admins.has(user.id) ? 'admin' : 'member',
+    role: admins.has(user.id) || user.app_metadata?.cig_role === 'admin' ? 'admin' : 'member',
+    canManageRoles: admins.has(user.id),
     blocked: Date.parse(user.banned_until) > Date.now(),
     createdAt: user.created_at ?? null,
     lastSignInAt: user.last_sign_in_at ?? null
@@ -109,11 +110,27 @@ export function createApi(env = process.env, fetchAuth = fetch) {
         throw new ApiError(415, 'json_required');
       }
       const payload = await request.json().catch(() => null);
-      if (!payload || typeof payload.blocked !== 'boolean' || Object.keys(payload).length !== 1) {
-        throw new ApiError(400, 'invalid_status');
+      const keys = Object.keys(payload ?? {});
+      if (keys.length !== 1) throw new ApiError(400, 'invalid_update');
+
+      let body;
+      if (keys[0] === 'role' && ['admin', 'member'].includes(payload.role)) {
+        if (!current.canManageRoles) throw new ApiError(403, 'role_management_required');
+        body = { app_metadata: { cig_role: payload.role } };
+      } else if (keys[0] === 'blocked' && typeof payload.blocked === 'boolean') {
+        if (!current.canManageRoles) {
+          const target = await auth(`/admin/users/${id}`, { admin: true });
+          if (account(target, admins).role === 'admin') {
+            throw new ApiError(403, 'admin_account_protected');
+          }
+        }
+        body = { ban_duration: payload.blocked ? '876000h' : 'none' };
+      } else {
+        throw new ApiError(400, 'invalid_update');
       }
+
       const user = await auth(`/admin/users/${id}`, {
-        method: 'PUT', admin: true, body: { ban_duration: payload.blocked ? '876000h' : 'none' }
+        method: 'PUT', admin: true, body
       });
       return respond(account(user, admins));
     } catch (error) {
