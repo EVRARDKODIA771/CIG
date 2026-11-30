@@ -98,3 +98,17 @@ test('only the initial admin can grant or revoke admin rights, effective on the 
   assert.equal((await (await changeRole(admin, member, 'member')).json()).role, 'member');
   assert.equal((await request(route, { token: member })).status, 403);
 });
+
+test('a read-only admin can list accounts but cannot invite, block or delete them', async () => {
+  const request = fixture();
+  const route = '/api/admin/users';
+  const target = route + '?id=' + member;
+  const assigned = await request(target, {
+    token: admin, method: 'PATCH', body: { role: 'admin', permissions: 'read' }
+  });
+  assert.equal((await assigned.json()).permissions, 'read');
+  assert.equal((await request(route, { token: member })).status, 200);
+  assert.equal((await request(route, { token: member, method: 'POST', body: { email: 'test@example.com' } })).status, 403);
+  assert.equal((await request(route + '?id=' + admin, { token: member, method: 'PATCH', blocked: true })).status, 403);
+  assert.equal((await request(route + '?id=' + admin, { token: member, method: 'DELETE' })).status, 403);
+});
