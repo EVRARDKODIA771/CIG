@@ -9,12 +9,14 @@ class ApiError extends Error {
 }
 
 function account(user, admins) {
+  const canManageRoles = admins.has(user.id) || user.app_metadata?.cig_role === 'super_admin';
   return {
     id: user.id,
     email: user.email ?? null,
-    role: admins.has(user.id) || user.app_metadata?.cig_role === 'admin' ? 'admin' : 'member',
-    canManageRoles: admins.has(user.id),
-    permissions: admins.has(user.id) ? 'write' : user.app_metadata?.cig_permissions === 'read' ? 'read' : 'write',
+    role: canManageRoles || user.app_metadata?.cig_role === 'admin' ? 'admin' : 'member',
+    canManageRoles,
+    protectedAdmin: admins.has(user.id),
+    permissions: canManageRoles ? 'write' : user.app_metadata?.cig_permissions === 'read' ? 'read' : 'write',
     fullName: typeof user.user_metadata?.full_name === 'string' ? user.user_metadata.full_name : null,
     blocked: Date.parse(user.banned_until) > Date.now(),
     createdAt: user.created_at ?? null,
@@ -140,17 +142,19 @@ export function createApi(env = process.env, fetchAuth = fetch) {
       }
 
       let body;
-      if (keys.includes('role') && ['admin', 'member'].includes(payload.role)) {
+      if (keys.includes('role') && ['super_admin', 'admin', 'member'].includes(payload.role)) {
         if (!current.canManageRoles) throw new ApiError(403, 'role_management_required');
         const permissions = payload.permissions ?? 'write';
         if (!['read', 'write'].includes(permissions)) throw new ApiError(400, 'invalid_update');
+        if (payload.role === 'super_admin') {
+          const target = await auth(`/admin/users/${id}`, { admin: true });
+          if (account(target, admins).blocked) throw new ApiError(403, 'account_blocked');
+        }
         body = { app_metadata: { cig_role: payload.role, cig_permissions: permissions } };
       } else if (keys[0] === 'blocked' && typeof payload.blocked === 'boolean') {
-        if (!current.canManageRoles) {
-          const target = await auth(`/admin/users/${id}`, { admin: true });
-          if (account(target, admins).role === 'admin') {
-            throw new ApiError(403, 'admin_account_protected');
-          }
+        const target = account(await auth(`/admin/users/${id}`, { admin: true }), admins);
+        if (target.canManageRoles || (!current.canManageRoles && target.role === 'admin')) {
+          throw new ApiError(403, 'admin_account_protected');
         }
         body = { ban_duration: payload.blocked ? '876000h' : 'none' };
       } else if (keys[0] === 'fullName' && typeof payload.fullName === 'string') {
