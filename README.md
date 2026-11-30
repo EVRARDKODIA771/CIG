@@ -34,7 +34,8 @@ un Supabase simulé. Aucune dépendance npm à installer.
    `SUPABASE_SECRET_KEY` dans `.env`. La clé secrète reste dans le backend.
 3. Dans Authentication > Users, créer un compte administrateur et un compte
    membre de test. Copier l’UUID du compte administrateur dans `CIG_ADMIN_IDS`.
-   Pour plusieurs administrateurs, séparer les UUID par des virgules.
+   Cette liste est réservée aux administrateurs autorisés à attribuer ou retirer les droits admin.
+   Les autres administrateurs sont gérés dans Supabase Auth par l’API, sans redéploiement.
 4. Désactiver l’inscription publique dans Supabase si les comptes sont réservés
    aux personnes ajoutées par l’équipe. Les premiers comptes sont créés dans le tableau de bord.
 5. Redémarrer l’API. Pour valider la connexion avant de créer le frontend,
@@ -67,8 +68,12 @@ e-mails de récupération ou d’invitation du frontend.
 | `PATCH /api/admin/users?id=UUID` | Administrateur | Bloquer avec `{"blocked":true}` ou réactiver avec `{"blocked":false}` |
 
 La liste affiche la dernière connexion connue, sans présumer que la personne
-est actuellement en ligne. Les comptes administrateurs sont protégés contre le
-blocage depuis l’API. Chaque requête protégée vérifie le statut actuel du compte.
+est actuellement en ligne. Un administrateur initial (indiqué par `canManageRoles: true`) peut envoyer
+`{"role":"admin"}` ou `{"role":"member"}` à la même route PATCH pour
+attribuer ou retirer les droits. Le rôle est enregistré dans
+`app_metadata.cig_role` par le serveur et prend effet dès la prochaine requête.
+Les administrateurs initiaux sont protégés contre le blocage et la modification
+de leur rôle par l’API. Les administrateurs délégués gèrent les comptes membres. Chaque requête protégée vérifie le statut actuel du compte.
 
 ## GitHub et Vercel
 
