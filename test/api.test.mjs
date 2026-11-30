@@ -29,16 +29,22 @@ const fixture = () => {
     const user = users.get(path.split('/').at(-1));
     if (!user) return Response.json({}, { status: 404 });
     if (options.method === 'PUT') {
-      user.banned_until = JSON.parse(options.body).ban_duration === 'none'
-        ? null : new Date(Date.now() + 3600000).toISOString();
+      const body = JSON.parse(options.body);
+      if (body.app_metadata) {
+        user.app_metadata = { ...user.app_metadata, ...body.app_metadata };
+      } else {
+        user.banned_until = body.ban_duration === 'none'
+          ? null : new Date(Date.now() + 3600000).toISOString();
+      }
     }
     return Response.json(user);
   });
-  return (path, { token, blocked, method = 'GET', headers = {} } = {}) => {
+  return (path, { token, blocked, method = 'GET', headers = {}, body } = {}) => {
     if (token) headers.Authorization = `Bearer ${token}`;
-    if (blocked !== undefined) headers['Content-Type'] = 'application/json';
+    const payload = body ?? (blocked === undefined ? undefined : { blocked });
+    if (payload !== undefined) headers['Content-Type'] = 'application/json';
     return handle(new Request(`http://localhost${path}`, {
-      method, headers, body: blocked === undefined ? undefined : JSON.stringify({ blocked })
+      method, headers, body: payload === undefined ? undefined : JSON.stringify(payload)
     }));
   };
 };
@@ -73,4 +79,22 @@ test('admins can list, block and reactivate members, including active sessions',
   assert.equal((await request('/api/me', { token: member })).status, 403);
   assert.equal((await (await update(member, false)).json()).blocked, false);
   assert.equal((await request('/api/me', { token: member })).status, 200);
+});
+
+test('only the initial admin can grant or revoke admin rights, effective on the same session', async () => {
+  const request = fixture();
+  const route = '/api/admin/users';
+  const changeRole = (token, id, role) => request(`${route}?id=${id}`, {
+    token, method: 'PATCH', body: { role }
+  });
+
+  assert.equal((await changeRole(member, member, 'admin')).status, 403);
+  assert.equal((await changeRole(admin, admin, 'member')).status, 403);
+  const promoted = await (await changeRole(admin, member, 'admin')).json();
+  assert.equal(promoted.role, 'admin');
+  assert.equal(promoted.canManageRoles, false);
+  assert.equal((await request(route, { token: member })).status, 200);
+  assert.equal((await changeRole(member, member, 'member')).status, 403);
+  assert.equal((await (await changeRole(admin, member, 'member')).json()).role, 'member');
+  assert.equal((await request(route, { token: member })).status, 403);
 });
